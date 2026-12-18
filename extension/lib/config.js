@@ -21,6 +21,7 @@ export function createDefaultConfig() {
   return {
     version: 1,
     proxy: {
+      enabled: true,
       mode: 'auto',
       activeProfileId: null,
       forceIncludeLoopback: false,
@@ -322,6 +323,7 @@ export function normalizeConfig(raw) {
   } else if (rawProxy.mode === 'auto' || rawProxy.mode === 'system') {
     mode = 'auto';
   }
+  const enabled = typeof rawProxy.enabled === 'boolean' ? rawProxy.enabled : defaults.proxy.enabled;
   const forceIncludeLoopback = Boolean(rawProxy.forceIncludeLoopback);
 
   const rawPrivacy = raw.privacy && typeof raw.privacy === 'object' ? raw.privacy : {};
@@ -360,6 +362,7 @@ export function normalizeConfig(raw) {
   return {
     version: 1,
     proxy: {
+      enabled,
       mode,
       activeProfileId,
       forceIncludeLoopback,

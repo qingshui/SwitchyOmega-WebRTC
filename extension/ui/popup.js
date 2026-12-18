@@ -7,21 +7,36 @@ import {
 } from '../lib/config.js';
 import { suggestRulePatterns } from '../lib/pac-generator.js';
 import { isPrivacyEffective } from '../lib/privacy-manager.js';
+import {
+  FAILED_DOMAINS_SESSION_KEY,
+  findMatchingEnabledRule,
+  formatResourceTypeLabel,
+} from '../lib/failed-domains.js';
 
 let currentConfig = null;
 let currentProxyPlan = null;
 let currentProxyControl = null;
 let currentProxyError = null;
+let currentTabId = null;
 let currentTabHost = '';
 let siteCandidates = [];
 let siteFeedbackTimer = null;
+let currentFailedDomains = [];
+let failedFeedbackTimer = null;
+const failedPatternSelections = new Map();
 
 const els = {
   statusPill: document.getElementById('statusPill'),
   statusSubtitle: document.getElementById('statusSubtitle'),
+  masterSwitchCard: document.getElementById('masterSwitchCard'),
+  masterSwitchState: document.getElementById('masterSwitchState'),
+  masterSwitchDesc: document.getElementById('masterSwitchDesc'),
+  toggleProxyEnabled: document.getElementById('toggleProxyEnabled'),
   controlAlert: document.getElementById('controlAlert'),
   proxyErrorAlert: document.getElementById('proxyErrorAlert'),
   fallbackAlert: document.getElementById('fallbackAlert'),
+  proxyModeCard: document.getElementById('proxyModeCard'),
+  proxyDisabledTag: document.getElementById('proxyDisabledTag'),
   modeTabs: Array.from(document.querySelectorAll('.mode-tab')),
   allHintBox: document.getElementById('allHintBox'),
   autoHintBox: document.getElementById('autoHintBox'),
@@ -38,6 +53,14 @@ const els = {
   siteAddProxyBtn: document.getElementById('siteAddProxyBtn'),
   siteRemoveRuleBtn: document.getElementById('siteRemoveRuleBtn'),
   siteFeedback: document.getElementById('siteFeedback'),
+  failedDomainsCard: document.getElementById('failedDomainsCard'),
+  failedDomainsCount: document.getElementById('failedDomainsCount'),
+  failedAddAllBtn: document.getElementById('failedAddAllBtn'),
+  failedReloadBtn: document.getElementById('failedReloadBtn'),
+  failedClearBtn: document.getElementById('failedClearBtn'),
+  failedDomainsEmpty: document.getElementById('failedDomainsEmpty'),
+  failedDomainsList: document.getElementById('failedDomainsList'),
+  failedDomainsFeedback: document.getElementById('failedDomainsFeedback'),
   privacyScopeBadge: document.getElementById('privacyScopeBadge'),
   webrtcPolicySelect: document.getElementById('webrtcPolicySelect'),
   toggleWebrtcPage: document.getElementById('toggleWebrtcPage'),
@@ -73,10 +96,21 @@ function showSiteFeedback(text) {
   }, 2600);
 }
 
+function showFailedFeedback(text) {
+  els.failedDomainsFeedback.textContent = text;
+  els.failedDomainsFeedback.classList.remove('hidden');
+  clearTimeout(failedFeedbackTimer);
+  failedFeedbackTimer = setTimeout(() => {
+    els.failedDomainsFeedback.classList.add('hidden');
+  }, 3200);
+}
+
 async function detectActiveTabHost() {
   try {
     const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
-    const urlStr = tabs?.[0]?.url || '';
+    const activeTab = tabs?.[0];
+    currentTabId = typeof activeTab?.id === 'number' ? activeTab.id : null;
+    const urlStr = activeTab?.url || '';
     if (!urlStr || !/^https?:\/\//i.test(urlStr)) {
       currentTabHost = '';
       siteCandidates = [];
@@ -86,6 +120,7 @@ async function detectActiveTabHost() {
     currentTabHost = parsed.hostname.toLowerCase();
     siteCandidates = suggestRulePatterns(currentTabHost);
   } catch {
+    currentTabId = null;
     currentTabHost = '';
     siteCandidates = [];
   }
@@ -94,6 +129,27 @@ async function detectActiveTabHost() {
 function renderStatus() {
   const plan = currentProxyPlan;
   const control = currentProxyControl;
+  const proxyEnabled = currentConfig?.proxy?.enabled !== false;
+
+  els.toggleProxyEnabled.checked = proxyEnabled;
+  els.masterSwitchCard.classList.toggle('is-off', !proxyEnabled);
+  els.proxyModeCard.classList.toggle('card-muted', !proxyEnabled);
+  els.proxyDisabledTag.classList.toggle('hidden', proxyEnabled);
+
+  els.masterSwitchState.className = 'pill ' + (proxyEnabled ? 'pill-auto' : 'pill-system');
+  els.masterSwitchState.textContent = proxyEnabled ? '已开启' : '已关闭';
+
+  if (!proxyEnabled) {
+    els.masterSwitchDesc.textContent = '代理已关闭，所有网站直连原来网络';
+  } else if (plan?.effectiveMode === 'all' && plan.activeProfile) {
+    els.masterSwitchDesc.textContent = `全部代理生效中 · ${plan.activeProfile.name}`;
+  } else if (plan?.effectiveMode === 'auto') {
+    els.masterSwitchDesc.textContent = `自动路由生效中 · ${plan.activeRuleCount || 0} 条规则`;
+  } else if (plan?.fallback) {
+    els.masterSwitchDesc.textContent = '已开启，等待添加有效代理服务器';
+  } else {
+    els.masterSwitchDesc.textContent = '已开启，未配置规则时走原来网络';
+  }
 
   if (
     control?.levelOfControl === 'controlled_by_other_extensions' ||
@@ -108,14 +164,14 @@ function renderStatus() {
     els.controlAlert.classList.add('hidden');
   }
 
-  if (currentProxyError) {
+  if (currentProxyError && proxyEnabled) {
     els.proxyErrorAlert.textContent = `代理连接错误（${currentProxyError.code}）：${currentProxyError.hint}`;
     els.proxyErrorAlert.classList.remove('hidden');
   } else {
     els.proxyErrorAlert.classList.add('hidden');
   }
 
-  if (plan?.fallback) {
+  if (plan?.fallback && proxyEnabled) {
     els.fallbackAlert.textContent =
       plan.reason === 'no_valid_proxy_in_auto'
         ? '已配置代理规则，但尚未添加有效代理服务器，当前自动使用原来网络。'
@@ -126,7 +182,11 @@ function renderStatus() {
   }
 
   els.statusPill.className = 'pill';
-  if (plan?.effectiveMode === 'all' && plan.activeProfile) {
+  if (plan?.disabled || !proxyEnabled) {
+    els.statusPill.classList.add('pill-system');
+    els.statusPill.textContent = '代理已关';
+    els.statusSubtitle.textContent = '代理总开关已关闭 · 走原来网络';
+  } else if (plan?.effectiveMode === 'all' && plan.activeProfile) {
     els.statusPill.classList.add('pill-force');
     els.statusPill.textContent = '全部代理';
     const p = plan.activeProfile;
@@ -156,6 +216,7 @@ function renderModeAndProfiles() {
   els.toggleForceLoopback.checked = Boolean(proxy.forceIncludeLoopback);
 
   const showNoRulesHint =
+    proxy.enabled !== false &&
     proxy.mode === 'auto' &&
     currentProxyPlan?.effectiveMode === 'system' &&
     !currentProxyPlan?.fallback;
@@ -282,11 +343,125 @@ function renderPrivacy() {
   els.toggleThirdPartyCookie.checked = Boolean(privacy.blockThirdPartyCookies);
 }
 
+function renderFailedDomains() {
+  const list = currentFailedDomains || [];
+  const rules = currentConfig?.proxy?.rules || [];
+
+  els.failedDomainsCount.className = 'pill ' + (list.length > 0 ? 'pill-danger' : 'pill-system');
+  els.failedDomainsCount.textContent = `${list.length}`;
+
+  if (list.length === 0) {
+    els.failedDomainsEmpty.classList.remove('hidden');
+    els.failedDomainsList.classList.add('hidden');
+    els.failedDomainsList.innerHTML = '';
+    els.failedAddAllBtn.classList.add('hidden');
+    els.failedReloadBtn.classList.add('hidden');
+    els.failedClearBtn.classList.add('hidden');
+    return;
+  }
+
+  els.failedDomainsEmpty.classList.add('hidden');
+  els.failedDomainsList.classList.remove('hidden');
+  els.failedReloadBtn.classList.toggle('hidden', currentTabId === null);
+  els.failedClearBtn.classList.remove('hidden');
+
+  els.failedDomainsList.innerHTML = '';
+  let unmatchedCount = 0;
+
+  for (const item of list) {
+    const matchedRule = findMatchingEnabledRule(rules, item.host, item.sampleUrl);
+    if (!matchedRule) {
+      unmatchedCount += 1;
+    }
+
+    const candidates = suggestRulePatterns(item.host);
+    const savedPattern = failedPatternSelections.get(item.host);
+    const chosenPattern =
+      savedPattern && candidates.includes(savedPattern) ? savedPattern : candidates[0] || item.host;
+    failedPatternSelections.set(item.host, chosenPattern);
+
+    const row = document.createElement('div');
+    row.className = 'failed-item' + (matchedRule ? ' is-matched' : '');
+
+    const top = document.createElement('div');
+    top.className = 'failed-item-top';
+
+    const hostEl = document.createElement('span');
+    hostEl.className = 'failed-host mono';
+    hostEl.textContent = item.host;
+    hostEl.title = item.sampleUrl ? `${item.sampleUrl}\n${item.lastError}` : item.lastError;
+
+    const countEl = document.createElement('span');
+    countEl.className = 'failed-count';
+    countEl.textContent = `${item.count}次`;
+
+    top.append(hostEl, countEl);
+    row.appendChild(top);
+
+    const typeLabels = (item.resourceTypes || [])
+      .slice(0, 3)
+      .map(formatResourceTypeLabel)
+      .join('/');
+    const meta = document.createElement('div');
+    meta.className = 'failed-item-meta';
+
+    const errText = document.createElement('span');
+    errText.className = 'failed-error-text';
+    errText.textContent = typeLabels ? `${item.errorLabel} · ${typeLabels}` : item.errorLabel;
+    errText.title = item.lastError || item.errorLabel;
+    meta.appendChild(errText);
+
+    if (matchedRule) {
+      const matchedPill = document.createElement('span');
+      matchedPill.className = 'pill pill-fixed failed-matched-pill';
+      matchedPill.textContent = `已匹配 ${matchedRule.pattern}`;
+      matchedPill.title = `当前已命中代理规则：${matchedRule.pattern}`;
+      meta.appendChild(matchedPill);
+      row.appendChild(meta);
+    } else {
+      row.appendChild(meta);
+
+      const actions = document.createElement('div');
+      actions.className = 'failed-item-actions';
+
+      const select = document.createElement('select');
+      select.className = 'compact-select failed-pattern-select mono';
+      select.title = '选择加入代理的匹配模式';
+      for (const cand of candidates) {
+        const opt = document.createElement('option');
+        opt.value = cand;
+        opt.textContent = cand;
+        select.appendChild(opt);
+      }
+      select.value = chosenPattern;
+      select.addEventListener('change', () => {
+        failedPatternSelections.set(item.host, select.value);
+      });
+
+      const addBtn = document.createElement('button');
+      addBtn.type = 'button';
+      addBtn.className = 'btn btn-primary btn-xs';
+      addBtn.textContent = '+ 加入代理';
+      addBtn.addEventListener('click', () => {
+        addFailedDomainPatterns([select.value]);
+      });
+
+      actions.append(select, addBtn);
+      row.appendChild(actions);
+    }
+
+    els.failedDomainsList.appendChild(row);
+  }
+
+  els.failedAddAllBtn.classList.toggle('hidden', unmatchedCount < 2);
+}
+
 function renderAll() {
   if (!currentConfig) return;
   renderStatus();
   renderModeAndProfiles();
   renderSiteQuickActions();
+  renderFailedDomains();
   renderPrivacy();
 }
 
@@ -371,12 +546,99 @@ async function addSiteProxyRule() {
   await persistAndRender(next);
 
   const hasValidProxy = (next.proxy.profiles || []).some(isValidProxyProfile);
-  if (!hasValidProxy) {
+  if (next.proxy.enabled === false) {
+    showSiteFeedback(`已加入 ${pattern}（请先开启顶部代理开关）`);
+  } else if (!hasValidProxy) {
     showSiteFeedback(`已加入 ${pattern}（请先配置代理服务器以生效）`);
   } else if (next.proxy.mode === 'all') {
     showSiteFeedback(`已将 ${pattern} 写入自动路由规则`);
   } else {
     showSiteFeedback(`已生效：${pattern} 将走代理`);
+  }
+}
+
+async function addFailedDomainPatterns(patterns) {
+  const unique = [];
+  const seen = new Set();
+  for (const raw of patterns || []) {
+    const p = String(raw || '').trim();
+    if (!p) continue;
+    const key = p.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(p);
+  }
+  if (unique.length === 0) return;
+
+  const next = structuredClone(currentConfig);
+  let added = 0;
+  for (const pattern of unique) {
+    const idx = next.proxy.rules.findIndex(
+      (r) => r.pattern.toLowerCase() === pattern.toLowerCase()
+    );
+    if (idx >= 0) {
+      if (next.proxy.rules[idx].enabled === false) {
+        next.proxy.rules[idx].enabled = true;
+        added += 1;
+      }
+    } else {
+      next.proxy.rules.unshift({
+        id: generateId('rule'),
+        pattern,
+        profileId: '',
+        enabled: true,
+      });
+      added += 1;
+    }
+  }
+
+  await persistAndRender(next);
+
+  const hasValidProxy = (next.proxy.profiles || []).some(isValidProxyProfile);
+  const label = unique.length === 1 ? unique[0] : `${added || unique.length} 条规则`;
+  if (next.proxy.enabled === false) {
+    showFailedFeedback(`已加入 ${label}（顶部代理开关当前关闭，开启后生效）`);
+  } else if (!hasValidProxy) {
+    showFailedFeedback(`已加入 ${label}（请先配置代理服务器以生效）`);
+  } else {
+    showFailedFeedback(`已加入 ${label}，可点击「刷新」重新加载页面`);
+  }
+}
+
+async function addAllFailedDomains() {
+  const rules = currentConfig?.proxy?.rules || [];
+  const patterns = [];
+  for (const item of currentFailedDomains || []) {
+    if (findMatchingEnabledRule(rules, item.host, item.sampleUrl)) continue;
+    const chosen =
+      failedPatternSelections.get(item.host) || suggestRulePatterns(item.host)[0] || item.host;
+    patterns.push(chosen);
+  }
+  await addFailedDomainPatterns(patterns);
+}
+
+async function clearFailedDomains() {
+  if (currentTabId === null) return;
+  try {
+    const res = await sendMessage({ type: 'CLEAR_FAILED_DOMAINS', tabId: currentTabId });
+    currentFailedDomains = res.failedDomains || [];
+    failedPatternSelections.clear();
+    renderFailedDomains();
+  } catch (err) {
+    showFailedFeedback(err.message || '清空失败');
+  }
+}
+
+async function reloadActiveTab() {
+  if (currentTabId === null) return;
+  try {
+    await chrome.tabs.reload(currentTabId);
+    currentFailedDomains = [];
+    failedPatternSelections.clear();
+    renderFailedDomains();
+    showFailedFeedback('正在刷新当前页面...');
+  } catch (err) {
+    showFailedFeedback(err.message || '刷新失败');
   }
 }
 
@@ -398,6 +660,12 @@ async function updatePrivacyField(patch) {
 }
 
 function bindEvents() {
+  els.toggleProxyEnabled.addEventListener('change', (e) => {
+    const next = structuredClone(currentConfig);
+    next.proxy.enabled = e.target.checked;
+    persistAndRender(next);
+  });
+
   for (const tab of els.modeTabs) {
     tab.addEventListener('click', () => selectMode(tab.dataset.mode));
   }
@@ -414,6 +682,10 @@ function bindEvents() {
 
   els.siteAddProxyBtn.addEventListener('click', () => addSiteProxyRule());
   els.siteRemoveRuleBtn.addEventListener('click', () => removeSiteRule());
+
+  els.failedAddAllBtn.addEventListener('click', () => addAllFailedDomains());
+  els.failedReloadBtn.addEventListener('click', () => reloadActiveTab());
+  els.failedClearBtn.addEventListener('click', () => clearFailedDomains());
 
   els.quickProxyForm.addEventListener('submit', handleQuickAddProxy);
 
@@ -444,17 +716,31 @@ function bindEvents() {
   els.toggleThirdPartyCookie.addEventListener('change', (e) => {
     updatePrivacyField({ blockThirdPartyCookies: e.target.checked });
   });
+
+  if (chrome.storage?.onChanged) {
+    chrome.storage.onChanged.addListener((changes, areaName) => {
+      if (areaName !== 'session' || !changes[FAILED_DOMAINS_SESSION_KEY]) return;
+      if (currentTabId === null || !currentConfig) return;
+      sendMessage({ type: 'GET_FAILED_DOMAINS', tabId: currentTabId })
+        .then((res) => {
+          currentFailedDomains = Array.isArray(res.failedDomains) ? res.failedDomains : [];
+          renderFailedDomains();
+        })
+        .catch(() => {});
+    });
+  }
 }
 
 async function init() {
   bindEvents();
   await detectActiveTabHost();
   try {
-    const res = await sendMessage({ type: 'GET_STATUS' });
+    const res = await sendMessage({ type: 'GET_STATUS', tabId: currentTabId });
     currentConfig = res.config;
     currentProxyPlan = res.proxyPlan;
     currentProxyControl = res.proxyControl;
     currentProxyError = res.lastProxyError || null;
+    currentFailedDomains = Array.isArray(res.failedDomains) ? res.failedDomains : [];
     renderAll();
   } catch (err) {
     els.statusSubtitle.textContent = err.message || '初始化失败';

@@ -20,12 +20,29 @@
       <span class="pill pill-system" id="statusPill">原来网络</span>
     </header>
 
+    <section id="masterSwitchCard" class="card master-switch-card">
+      <div class="master-switch-info">
+        <div class="master-switch-title-row">
+          <span class="master-switch-title">代理总开关</span>
+          <span id="masterSwitchState" class="pill pill-auto">已开启</span>
+        </div>
+        <div id="masterSwitchDesc" class="master-switch-desc">开启后按下方代理模式生效</div>
+      </div>
+      <label class="switch switch-lg" title="打开或关闭代理">
+        <input id="toggleProxyEnabled" type="checkbox" checked />
+        <span class="switch-slider"></span>
+      </label>
+    </section>
+
     <div id="controlAlert" class="notice notice-danger hidden"></div>
     <div id="proxyErrorAlert" class="notice notice-danger hidden"></div>
     <div id="fallbackAlert" class="notice notice-warn hidden"></div>
 
-    <section class="card">
-      <div class="section-label">代理模式</div>
+    <section id="proxyModeCard" class="card">
+      <div class="section-header-row">
+        <span class="section-label">代理模式</span>
+        <span id="proxyDisabledTag" class="pill pill-system hidden">总开关已关闭</span>
+      </div>
       <div class="mode-tabs" role="tablist">
         <button class="mode-tab" data-mode="auto" type="button">自动路由</button>
         <button class="mode-tab" data-mode="all" type="button">全部代理</button>
@@ -70,6 +87,23 @@
         <button id="siteRemoveRuleBtn" class="btn btn-danger btn-sm hidden" type="button">移出规则（恢复直连）</button>
       </div>
       <div id="siteFeedback" class="site-feedback hidden"></div>
+    </section>
+
+    <section id="failedDomainsCard" class="card">
+      <div class="section-header-row">
+        <div class="failed-header-left">
+          <span class="section-label">加载失败域名</span>
+          <span id="failedDomainsCount" class="pill pill-system">0</span>
+        </div>
+        <div class="failed-header-actions">
+          <button id="failedAddAllBtn" class="btn btn-primary btn-xs hidden" type="button" title="将未加规则的失败域名全部加入代理">全部加代理</button>
+          <button id="failedReloadBtn" class="btn btn-xs hidden" type="button" title="刷新当前标签页验证">刷新</button>
+          <button id="failedClearBtn" class="btn btn-xs hidden" type="button" title="清空当前页失败记录">清空</button>
+        </div>
+      </div>
+      <div id="failedDomainsEmpty" class="failed-empty">当前页面暂无数据加载失败的域名</div>
+      <div id="failedDomainsList" class="failed-list hidden"></div>
+      <div id="failedDomainsFeedback" class="site-feedback hidden"></div>
     </section>
 
     <section class="card">

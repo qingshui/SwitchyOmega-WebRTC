@@ -9,17 +9,32 @@ import { generatePacScript, resolveAutoRules } from './pac-generator.js';
  * In either mode, if no valid proxy server is available, safely fall back to the original system network.
  */
 export function resolveProxyPlan(proxyConfig) {
+  const enabled = proxyConfig?.enabled !== false;
   const mode = proxyConfig?.mode || 'auto';
   const profiles = Array.isArray(proxyConfig?.profiles) ? proxyConfig.profiles : [];
   const activeProfile = proxyConfig?.activeProfileId
     ? profiles.find((p) => p.id === proxyConfig.activeProfileId) || null
     : null;
 
+  if (!enabled) {
+    return {
+      action: 'clear',
+      effectiveMode: 'system',
+      disabled: true,
+      fallback: false,
+      reason: 'proxy_disabled',
+      activeProfile: isValidProxyProfile(activeProfile) ? activeProfile : null,
+      activeRuleCount: 0,
+      chromeProxyValue: null,
+    };
+  }
+
   if (mode === 'all') {
     if (!isValidProxyProfile(activeProfile)) {
       return {
         action: 'clear',
         effectiveMode: 'system',
+        disabled: false,
         fallback: true,
         reason: 'no_valid_proxy',
         activeProfile: null,
@@ -31,6 +46,7 @@ export function resolveProxyPlan(proxyConfig) {
     return {
       action: 'set',
       effectiveMode: 'all',
+      disabled: false,
       fallback: false,
       reason: 'all_proxy',
       activeProfile,
@@ -56,6 +72,7 @@ export function resolveProxyPlan(proxyConfig) {
       return {
         action: 'clear',
         effectiveMode: 'system',
+        disabled: false,
         fallback: false,
         reason: 'no_rules_original_network',
         activeProfile: isValidProxyProfile(activeProfile) ? activeProfile : null,
@@ -68,6 +85,7 @@ export function resolveProxyPlan(proxyConfig) {
       return {
         action: 'clear',
         effectiveMode: 'system',
+        disabled: false,
         fallback: true,
         reason: 'no_valid_proxy_in_auto',
         activeProfile: isValidProxyProfile(activeProfile) ? activeProfile : null,
@@ -80,6 +98,7 @@ export function resolveProxyPlan(proxyConfig) {
     return {
       action: 'set',
       effectiveMode: 'auto',
+      disabled: false,
       fallback: false,
       reason: 'auto_rules',
       activeProfile: isValidProxyProfile(activeProfile) ? activeProfile : null,
@@ -97,6 +116,7 @@ export function resolveProxyPlan(proxyConfig) {
   return {
     action: 'clear',
     effectiveMode: 'system',
+    disabled: false,
     fallback: true,
     reason: 'unknown_mode',
     activeProfile: null,

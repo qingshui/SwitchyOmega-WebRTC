@@ -43,12 +43,23 @@
             <p class="panel-desc">支持「全部代理」和「自动路由」两种模式：未配置代理或未配置路由规则时，自动走原来网络。</p>
           </div>
           <div class="mode-switcher">
+            <label class="proxy-master-toggle" for="optProxyEnabled">
+              <span class="proxy-master-label">代理总开关</span>
+              <span class="switch">
+                <input id="optProxyEnabled" type="checkbox" checked />
+                <span class="switch-slider"></span>
+              </span>
+            </label>
             <label for="globalModeSelect">当前模式：</label>
             <select id="globalModeSelect" class="input-select">
               <option value="auto">自动路由（无规则走原来网络）</option>
               <option value="all">全部代理（所有网站走代理）</option>
             </select>
           </div>
+        </div>
+
+        <div id="proxyDisabledBanner" class="notice notice-info hidden">
+          代理总开关当前已关闭，所有网站直连原来网络；开启上方「代理总开关」后立即恢复生效。
         </div>
 
         <div id="forceOptionsCard" class="card hidden">

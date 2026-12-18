@@ -15,12 +15,23 @@ import {
   inspectPrivacyStatus,
   isPrivacyEffective,
 } from './lib/privacy-manager.js';
+import { createFailedDomainsTracker } from './lib/failed-domains.js';
 
 let cachedConfig = null;
 let lastProxyPlan = null;
 let lastPrivacyApply = null;
 let lastProxyError = null;
 let applyQueue = Promise.resolve();
+
+const failedDomainsTracker = createFailedDomainsTracker({
+  storageArea: chrome.storage?.session || null,
+});
+const tabBadgeOverridden = new Set();
+let lastGlobalBadge = {
+  text: '',
+  color: '#64748b',
+  title: 'SwitchyOmega Privacy',
+};
 
 const PROXY_ERROR_HINTS = {
   'net::ERR_PROXY_CERTIFICATE_INVALID':
@@ -92,12 +103,41 @@ function buildPrivacyTooltip(privacyConfig, proxyEffectiveMode) {
   return `隐私保护: ${activeLabels.join(' / ')}`;
 }
 
+async function updateTabFailureBadge(tabId, failedCount) {
+  if (typeof tabId !== 'number' || tabId < 0) return;
+  try {
+    if (failedCount > 0) {
+      tabBadgeOverridden.add(tabId);
+      const badgeText = failedCount > 99 ? '!99' : `!${failedCount}`;
+      await chrome.action.setBadgeText({ text: badgeText, tabId });
+      await chrome.action.setBadgeBackgroundColor({ color: '#dc2626', tabId });
+      await chrome.action.setTitle({
+        title: `${lastGlobalBadge.title}\n当前页加载失败域名: ${failedCount} 个`,
+        tabId,
+      });
+    } else if (tabBadgeOverridden.has(tabId)) {
+      await chrome.action.setBadgeText({ text: lastGlobalBadge.text, tabId });
+      if (lastGlobalBadge.text) {
+        await chrome.action.setBadgeBackgroundColor({ color: lastGlobalBadge.color, tabId });
+      }
+      await chrome.action.setTitle({ title: lastGlobalBadge.title, tabId });
+    }
+  } catch {
+    // Ignore errors when tab has already closed
+    tabBadgeOverridden.delete(tabId);
+  }
+}
+
 async function updateActionBadge(proxyPlan, config) {
   let badgeText = '';
   let badgeColor = '#64748b';
   let proxyLine = '网络: 原来网络（未配置规则）';
 
-  if (proxyPlan.effectiveMode === 'all' && proxyPlan.activeProfile) {
+  if (proxyPlan.disabled) {
+    badgeText = 'OFF';
+    badgeColor = '#64748b';
+    proxyLine = '代理总开关: 已关闭（使用原来网络）';
+  } else if (proxyPlan.effectiveMode === 'all' && proxyPlan.activeProfile) {
     const p = proxyPlan.activeProfile;
     badgeText = 'ALL';
     badgeColor = '#7c3aed';
@@ -113,6 +153,8 @@ async function updateActionBadge(proxyPlan, config) {
   }
 
   const privacyLine = buildPrivacyTooltip(config.privacy, proxyPlan.effectiveMode);
+  const fullTitle = `SwitchyOmega Privacy\n${proxyLine}\n${privacyLine}`;
+  lastGlobalBadge = { text: badgeText, color: badgeColor, title: fullTitle };
 
   try {
     await chrome.action.setBadgeText({ text: badgeText });
@@ -120,10 +162,19 @@ async function updateActionBadge(proxyPlan, config) {
       await chrome.action.setBadgeBackgroundColor({ color: badgeColor });
     }
     await chrome.action.setTitle({
-      title: `SwitchyOmega Privacy\n${proxyLine}\n${privacyLine}`,
+      title: fullTitle,
     });
   } catch {
     // Ignore badge update errors during transient browser shutdown
+  }
+
+  const tabsToRefresh = new Set([
+    ...tabBadgeOverridden,
+    ...failedDomainsTracker.getTrackedTabIds(),
+  ]);
+  for (const tabId of tabsToRefresh) {
+    const count = failedDomainsTracker.getTabFailureCount(tabId);
+    await updateTabFailureBadge(tabId, count);
   }
 }
 
@@ -171,7 +222,7 @@ async function getProxyControlState() {
   }
 }
 
-// Register proxy authentication listener synchronously at top level
+// Register proxy authentication and request failure listeners synchronously at top level
 const authController = createProxyAuthController(getConfigCached);
 if (chrome.webRequest?.onAuthRequired) {
   chrome.webRequest.onAuthRequired.addListener(
@@ -179,6 +230,19 @@ if (chrome.webRequest?.onAuthRequired) {
     { urls: ['<all_urls>'] },
     ['asyncBlocking']
   );
+}
+if (chrome.webRequest?.onBeforeRequest) {
+  chrome.webRequest.onBeforeRequest.addListener(
+    (details) => {
+      if (details?.type === 'main_frame' && typeof details.tabId === 'number' && details.tabId >= 0) {
+        failedDomainsTracker.clearTab(details.tabId);
+        updateTabFailureBadge(details.tabId, 0);
+      }
+    },
+    { urls: ['<all_urls>'], types: ['main_frame'] }
+  );
+}
+if (chrome.webRequest?.onCompleted) {
   chrome.webRequest.onCompleted.addListener(
     (details) => {
       authController.clearRequest(details.requestId);
@@ -188,15 +252,28 @@ if (chrome.webRequest?.onAuthRequired) {
     },
     { urls: ['<all_urls>'] }
   );
+}
+if (chrome.webRequest?.onErrorOccurred) {
   chrome.webRequest.onErrorOccurred.addListener(
     (details) => {
       authController.clearRequest(details.requestId);
       if (details?.error) {
         recordProxyError(details.error);
       }
+      const tracked = failedDomainsTracker.recordError(details);
+      if (tracked.recorded) {
+        updateTabFailureBadge(tracked.tabId, tracked.domainCount);
+      }
     },
     { urls: ['<all_urls>'] }
   );
+}
+
+if (chrome.tabs?.onRemoved) {
+  chrome.tabs.onRemoved.addListener((tabId) => {
+    tabBadgeOverridden.delete(tabId);
+    failedDomainsTracker.clearTab(tabId);
+  });
 }
 
 if (chrome.proxy?.onProxyError) {
@@ -241,9 +318,11 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       if (message.type === 'GET_STATUS') {
         const config = await getConfigCached();
         const proxyPlan = lastProxyPlan || resolveProxyPlan(config.proxy);
-        const [privacyStatus, proxyControl] = await Promise.all([
+        const tabId = typeof message.tabId === 'number' ? message.tabId : -1;
+        const [privacyStatus, proxyControl, failedDomains] = await Promise.all([
           inspectPrivacyStatus(),
           getProxyControlState(),
+          tabId >= 0 ? failedDomainsTracker.getTabFailures(tabId) : Promise.resolve([]),
         ]);
         sendResponse({
           ok: true,
@@ -252,6 +331,30 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           privacyStatus,
           proxyControl,
           lastProxyError,
+          failedDomains,
+        });
+        return;
+      }
+
+      if (message.type === 'GET_FAILED_DOMAINS') {
+        const tabId = typeof message.tabId === 'number' ? message.tabId : -1;
+        const failedDomains = tabId >= 0 ? await failedDomainsTracker.getTabFailures(tabId) : [];
+        sendResponse({
+          ok: true,
+          failedDomains,
+        });
+        return;
+      }
+
+      if (message.type === 'CLEAR_FAILED_DOMAINS') {
+        const tabId = typeof message.tabId === 'number' ? message.tabId : -1;
+        if (tabId >= 0) {
+          failedDomainsTracker.clearTab(tabId);
+          await updateTabFailureBadge(tabId, 0);
+        }
+        sendResponse({
+          ok: true,
+          failedDomains: [],
         });
         return;
       }
@@ -332,6 +435,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 });
 
 // Initialize on service worker wake-up
+failedDomainsTracker.hydrate().catch(() => {});
 syncFromStorage().catch((err) => {
   console.error('[SwitchyOmega Privacy] Initial sync error:', err);
 });

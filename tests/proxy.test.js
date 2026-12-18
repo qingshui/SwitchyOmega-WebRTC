@@ -43,8 +43,9 @@ function evalPac(script, url, host) {
   return sandbox.FindProxyForURL(url, host);
 }
 
-test('default config starts in auto mode with no rules and uses original system network', async () => {
+test('default config starts in auto mode with proxy enabled, no rules, and uses original system network', async () => {
   const config = createDefaultConfig();
+  assert.equal(config.proxy.enabled, true);
   assert.equal(config.proxy.mode, 'auto');
   assert.deepEqual(config.proxy.profiles, []);
   assert.deepEqual(config.proxy.rules, []);
@@ -53,10 +54,59 @@ test('default config starts in auto mode with no rules and uses original system 
   const api = createMockProxySettingsApi();
   const plan = await applyProxyConfig(config.proxy, api);
   assert.equal(plan.effectiveMode, 'system');
+  assert.equal(plan.disabled, false);
   assert.equal(plan.fallback, false);
   assert.equal(plan.reason, 'no_rules_original_network');
   assert.equal(api.calls.length, 1);
   assert.equal(api.calls[0].op, 'clear');
+});
+
+test('master proxy switch disabled clears browser proxy in both all and auto modes without losing settings', async () => {
+  const cfg = normalizeConfig({
+    proxy: {
+      enabled: false,
+      mode: 'all',
+      activeProfileId: 'p1',
+      profiles: [
+        {
+          id: 'p1',
+          name: 'Local HTTP',
+          scheme: 'http',
+          host: '127.0.0.1',
+          port: 7890,
+        },
+      ],
+      rules: [{ id: 'r1', pattern: '*.example.com', profileId: '', enabled: true }],
+    },
+  });
+
+  assert.equal(cfg.proxy.enabled, false);
+  assert.equal(cfg.proxy.mode, 'all');
+
+  const apiAll = createMockProxySettingsApi();
+  const planAll = await applyProxyConfig(cfg.proxy, apiAll);
+  assert.equal(planAll.action, 'clear');
+  assert.equal(planAll.effectiveMode, 'system');
+  assert.equal(planAll.disabled, true);
+  assert.equal(planAll.fallback, false);
+  assert.equal(planAll.reason, 'proxy_disabled');
+  assert.equal(apiAll.calls[0].op, 'clear');
+
+  cfg.proxy.mode = 'auto';
+  const apiAuto = createMockProxySettingsApi();
+  const planAuto = await applyProxyConfig(cfg.proxy, apiAuto);
+  assert.equal(planAuto.action, 'clear');
+  assert.equal(planAuto.disabled, true);
+  assert.equal(planAuto.reason, 'proxy_disabled');
+
+  // Re-enabling immediately restores active auto rules
+  cfg.proxy.enabled = true;
+  const apiReenabled = createMockProxySettingsApi();
+  const planReenabled = await applyProxyConfig(cfg.proxy, apiReenabled);
+  assert.equal(planReenabled.action, 'set');
+  assert.equal(planReenabled.effectiveMode, 'auto');
+  assert.equal(planReenabled.disabled, false);
+  assert.equal(apiReenabled.calls[0].op, 'set');
 });
 
 test('auto mode with proxy configured but no rules still uses original network', async () => {

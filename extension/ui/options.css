@@ -136,6 +136,24 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
+}
+
+.proxy-master-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.proxy-master-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
 }
 
 .card {

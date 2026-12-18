@@ -26,6 +26,8 @@ const els = {
   sidebarStatusDetail: document.getElementById('sidebarStatusDetail'),
 
   // Proxies tab
+  optProxyEnabled: document.getElementById('optProxyEnabled'),
+  proxyDisabledBanner: document.getElementById('proxyDisabledBanner'),
   globalModeSelect: document.getElementById('globalModeSelect'),
   forceOptionsCard: document.getElementById('forceOptionsCard'),
   optForceLoopback: document.getElementById('optForceLoopback'),
@@ -133,7 +135,11 @@ function switchTab(tabName) {
 function renderSidebarStatus() {
   const plan = currentProxyPlan;
   els.sidebarStatusPill.className = 'pill';
-  if (plan?.effectiveMode === 'all' && plan.activeProfile) {
+  if (plan?.disabled) {
+    els.sidebarStatusPill.classList.add('pill-system');
+    els.sidebarStatusPill.textContent = '代理已关闭';
+    els.sidebarStatusDetail.textContent = '总开关已关闭，当前走原来网络';
+  } else if (plan?.effectiveMode === 'all' && plan.activeProfile) {
     els.sidebarStatusPill.classList.add('pill-force');
     els.sidebarStatusPill.textContent = '全部代理生效中';
     const p = plan.activeProfile;
@@ -237,18 +243,21 @@ function loadProfileIntoForm(profile) {
 
 function renderProxiesTab() {
   const proxy = currentConfig.proxy;
+  const proxyEnabled = proxy.enabled !== false;
+  els.optProxyEnabled.checked = proxyEnabled;
+  els.proxyDisabledBanner.classList.toggle('hidden', proxyEnabled);
   els.globalModeSelect.value = proxy.mode;
   els.forceOptionsCard.classList.toggle('hidden', proxy.mode !== 'all');
   els.optForceLoopback.checked = Boolean(proxy.forceIncludeLoopback);
 
-  if (currentProxyError) {
+  if (currentProxyError && proxyEnabled) {
     els.proxyErrorBanner.textContent = `最近代理连接错误（${currentProxyError.code}）：${currentProxyError.hint}`;
     els.proxyErrorBanner.classList.remove('hidden');
   } else {
     els.proxyErrorBanner.classList.add('hidden');
   }
 
-  if (currentProxyPlan?.fallback) {
+  if (currentProxyPlan?.fallback && proxyEnabled) {
     els.proxyFallbackBanner.textContent =
       currentProxyPlan.reason === 'no_valid_proxy_in_auto'
         ? '已配置自动路由代理规则，但尚未添加有效代理服务器，当前自动走原来网络。'
@@ -316,6 +325,7 @@ function renderProxiesTab() {
     useBtn.disabled = !valid;
     useBtn.addEventListener('click', () => {
       const next = structuredClone(currentConfig);
+      next.proxy.enabled = true;
       next.proxy.activeProfileId = profile.id;
       next.proxy.mode = 'all';
       saveAndRefresh(next, `已开启全部代理：${profile.name}`);
@@ -658,6 +668,7 @@ function saveProfileFromForm(enableAfterSave) {
     next.proxy.activeProfileId = profile.id;
   }
   if (enableAfterSave) {
+    next.proxy.enabled = true;
     next.proxy.mode = 'all';
   }
 
@@ -708,6 +719,12 @@ function bindEvents() {
   for (const item of els.navItems) {
     item.addEventListener('click', () => switchTab(item.dataset.tab));
   }
+
+  els.optProxyEnabled.addEventListener('change', (e) => {
+    const next = structuredClone(currentConfig);
+    next.proxy.enabled = e.target.checked;
+    saveAndRefresh(next, e.target.checked ? '已开启代理总开关' : '已关闭代理总开关（直连原来网络）');
+  });
 
   els.globalModeSelect.addEventListener('change', (e) => {
     const next = structuredClone(currentConfig);
