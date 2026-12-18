@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SwitchyOmega Privacy</title>
+  <link rel="stylesheet" href="ui/shared.css" />
+  <link rel="stylesheet" href="ui/popup.css" />
+</head>
+<body>
+  <div class="popup-root">
+    <header class="popup-header">
+      <div class="brand">
+        <img src="icons/icon-32.png" alt="Logo" width="22" height="22" />
+        <div>
+          <div class="brand-title">SwitchyOmega Privacy</div>
+          <div class="brand-sub" id="statusSubtitle">加载中...</div>
+        </div>
+      </div>
+      <span class="pill pill-system" id="statusPill">原来网络</span>
+    </header>
+
+    <div id="controlAlert" class="notice notice-danger hidden"></div>
+    <div id="proxyErrorAlert" class="notice notice-danger hidden"></div>
+    <div id="fallbackAlert" class="notice notice-warn hidden"></div>
+
+    <section class="card">
+      <div class="section-label">代理模式</div>
+      <div class="mode-tabs" role="tablist">
+        <button class="mode-tab" data-mode="auto" type="button">自动路由</button>
+        <button class="mode-tab" data-mode="all" type="button">全部代理</button>
+      </div>
+
+      <div id="allHintBox" class="force-hint hidden">
+        <span>强制所有网站走所选代理</span>
+        <label class="force-loopback-label">
+          <input id="toggleForceLoopback" type="checkbox" />
+          <span>含本机</span>
+        </label>
+      </div>
+
+      <div id="autoHintBox" class="auto-hint hidden">
+        <span>未配置路由规则，当前走原来网络</span>
+      </div>
+
+      <div id="profileSection" class="profile-section">
+        <div id="profileList" class="profile-list"></div>
+        <div id="emptyProfileBox" class="empty-box hidden">
+          <div>尚未配置代理，当前自动使用原来网络。可直接粘贴代理链接添加：</div>
+        </div>
+        <form id="quickProxyForm" class="quick-proxy-form">
+          <input id="quickProxyInput" class="quick-proxy-input mono" type="text" placeholder="粘贴如 https://user:pass@ip:port 或 ip:port" />
+          <button class="btn btn-primary btn-sm" type="submit">添加</button>
+        </form>
+        <div id="quickProxyHint" class="quick-proxy-hint hidden"></div>
+      </div>
+    </section>
+
+    <section id="siteCard" class="card hidden">
+      <div class="section-header-row">
+        <span class="section-label">当前访问站点 · 一键加规则</span>
+        <span id="siteRuleStatus" class="pill pill-system">未配置</span>
+      </div>
+      <div class="site-host-row">
+        <span id="siteHost" class="site-host mono"></span>
+        <select id="sitePatternSelect" class="compact-select mono" title="选择要写入的规则模式"></select>
+      </div>
+      <div id="siteActions" class="site-actions-bar">
+        <button id="siteAddProxyBtn" class="btn btn-primary btn-sm" type="button">+ 一键加入代理规则</button>
+        <button id="siteRemoveRuleBtn" class="btn btn-danger btn-sm hidden" type="button">移出规则（恢复直连）</button>
+      </div>
+      <div id="siteFeedback" class="site-feedback hidden"></div>
+    </section>
+
+    <section class="card">
+      <div class="section-header-row">
+        <span class="section-label">隐私防泄漏</span>
+        <span class="pill pill-auto" id="privacyScopeBadge">全局生效</span>
+      </div>
+
+      <div class="privacy-row">
+        <div class="privacy-text">
+          <div class="privacy-title">WebRTC IP 防泄漏</div>
+          <div class="privacy-desc">阻止通过 WebRTC 泄露真实公网/内网 IP</div>
+        </div>
+        <select id="webrtcPolicySelect" class="compact-select">
+          <option value="disable_non_proxied_udp">禁非代理UDP</option>
+          <option value="default_public_interface_only">仅公网接口</option>
+          <option value="default">关闭</option>
+        </select>
+      </div>
+
+      <div class="privacy-row">
+        <div class="privacy-text">
+          <div class="privacy-title">页面级禁用 WebRTC</div>
+          <div class="privacy-desc">禁用页面与 iframe 的 RTCPeerConnection</div>
+        </div>
+        <label class="switch">
+          <input id="toggleWebrtcPage" type="checkbox" />
+          <span class="switch-slider"></span>
+        </label>
+      </div>
+
+      <div class="privacy-row">
+        <div class="privacy-text">
+          <div class="privacy-title">禁 DNS/网络预解析</div>
+          <div class="privacy-desc">防止未点击链接提前触发 DNS 查询</div>
+        </div>
+        <label class="switch">
+          <input id="toggleNetPred" type="checkbox" />
+          <span class="switch-slider"></span>
+        </label>
+      </div>
+
+      <div class="privacy-row">
+        <div class="privacy-text">
+          <div class="privacy-title">禁超链接 Ping 追踪</div>
+          <div class="privacy-desc">阻止 &lt;a ping&gt; 点击审计上报</div>
+        </div>
+        <label class="switch">
+          <input id="togglePing" type="checkbox" />
+          <span class="switch-slider"></span>
+        </label>
+      </div>
+
+      <div class="privacy-row">
+        <div class="privacy-text">
+          <div class="privacy-title">移除跨站 Referer</div>
+          <div class="privacy-desc">第三方请求不携带来源网址</div>
+        </div>
+        <label class="switch">
+          <input id="toggleReferer" type="checkbox" />
+          <span class="switch-slider"></span>
+        </label>
+      </div>
+
+      <div class="privacy-row">
+        <div class="privacy-text">
+          <div class="privacy-title">拦截第三方 Cookie</div>
+          <div class="privacy-desc">独立开关，防止跨站跟踪</div>
+        </div>
+        <label class="switch">
+          <input id="toggleThirdPartyCookie" type="checkbox" />
+          <span class="switch-slider"></span>
+        </label>
+      </div>
+    </section>
+
+    <footer class="popup-footer">
+      <span class="footer-note">本地运行 · 零数据上报</span>
+      <button id="openOptionsBtn" class="btn btn-sm" type="button">完整设置</button>
+    </footer>
+  </div>
+
+  <script type="module" src="ui/popup.js"></script>
+</body>
+</html>

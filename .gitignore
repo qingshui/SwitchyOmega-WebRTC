@@ -3,3 +3,6 @@ bower_components
 package-lock.json
 /#
 .idea
+dist
+*.pem
+.DS_Store

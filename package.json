@@ -1,0 +1,11 @@
+{
+  "name": "switchyomega-privacy",
+  "version": "4.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Lightweight Manifest V3 proxy & privacy protection browser extension (zero external dependencies).",
+  "scripts": {
+    "test": "node --test tests/*.test.js"
+  },
+  "license": "GPL-3.0-or-later"
+}

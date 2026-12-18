@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SwitchyOmega Privacy · 设置</title>
+  <link rel="stylesheet" href="ui/shared.css" />
+  <link rel="stylesheet" href="ui/options.css" />
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <img src="icons/icon-48.png" alt="Logo" width="32" height="32" />
+        <div>
+          <h1>SwitchyOmega Privacy</h1>
+          <div class="version-tag">v4.2.0 · 零遥测 MV3</div>
+        </div>
+      </div>
+
+      <nav class="nav-list">
+        <button class="nav-item active" data-tab="proxies" type="button">代理服务器配置</button>
+        <button class="nav-item" data-tab="rules" type="button">自动路由规则</button>
+        <button class="nav-item" data-tab="privacy" type="button">隐私防泄漏保护</button>
+        <button class="nav-item" data-tab="backup" type="button">导入 / 导出与重置</button>
+      </nav>
+
+      <div class="sidebar-status">
+        <div class="status-label">当前网络状态</div>
+        <div id="sidebarStatusPill" class="pill pill-system">系统默认</div>
+        <div id="sidebarStatusDetail" class="status-detail">加载中...</div>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <div id="toast" class="toast hidden"></div>
+
+      <!-- TAB 1: PROXIES -->
+      <section id="tab-proxies" class="tab-panel">
+        <div class="panel-header">
+          <div>
+            <h2>代理服务器配置</h2>
+            <p class="panel-desc">支持「全部代理」和「自动路由」两种模式：未配置代理或未配置路由规则时，自动走原来网络。</p>
+          </div>
+          <div class="mode-switcher">
+            <label for="globalModeSelect">当前模式：</label>
+            <select id="globalModeSelect" class="input-select">
+              <option value="auto">自动路由（无规则走原来网络）</option>
+              <option value="all">全部代理（所有网站走代理）</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="forceOptionsCard" class="card hidden">
+          <div class="setting-row">
+            <div>
+              <div class="setting-title">全部代理模式：强制所有网站走当前代理</div>
+              <div class="setting-desc">此模式下会忽略代理的绕过列表。勾选右侧选项可同时代理本机回环地址（<span class="mono">localhost / 127.0.0.1</span>，启用 <span class="mono">&lt;-loopback&gt;</span>）。</div>
+            </div>
+            <label class="checkbox-inline">
+              <input id="optForceLoopback" type="checkbox" />
+              <span>含本机回环地址</span>
+            </label>
+          </div>
+        </div>
+
+        <div id="proxyErrorBanner" class="notice notice-danger hidden"></div>
+        <div id="proxyFallbackBanner" class="notice notice-warn hidden"></div>
+
+        <div class="two-col">
+          <div class="card">
+            <div class="card-header">
+              <h3>已配置的代理</h3>
+              <button id="newProfileBtn" class="btn btn-sm" type="button">+ 新建代理</button>
+            </div>
+            <div id="profilesTableWrap"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3 id="profileFormTitle">添加代理服务器</h3>
+              <button id="cancelEditBtn" class="btn btn-sm hidden" type="button">取消编辑</button>
+            </div>
+            <form id="profileForm" class="form-stack">
+              <input id="pfId" type="hidden" />
+              <div class="form-group">
+                <label for="pfUri">快捷粘贴代理链接（自动识别协议、认证、地址和端口）</label>
+                <input id="pfUri" class="input-text mono" type="text" placeholder="如 https://user:pass@203.0.113.10:8443 或 socks5://127.0.0.1:1080" />
+                <div id="pfParseStatus" class="help-text">支持格式：scheme://user:pass@host:port、host:port、host:port:user:pass。</div>
+              </div>
+
+              <div id="pfHttpsIpHint" class="notice notice-warn hidden">
+                提示：Chrome 连接 <strong>HTTPS</strong> 代理时会严格校验 TLS 证书。如果该 IP 代理使用的是<strong>自签名证书</strong>，Chrome 会报 <span class="mono">ERR_PROXY_CERTIFICATE_INVALID</span> 并拒绝连接；需将代理证书添加到系统「受信任根证书」，或改用 CA 签发域名 / HTTP / SOCKS5 代理。
+              </div>
+
+              <details id="pfDetails" class="details-box">
+                <summary>手动修改详细字段 / 名称 / 绕过列表</summary>
+                <div class="form-stack" style="margin-top: 10px;">
+                  <div class="form-group">
+                    <label for="pfName">名称（留空自动生成）</label>
+                    <input id="pfName" class="input-text" type="text" placeholder="例如：公司代理（留空自动按地址命名）" />
+                  </div>
+
+                  <div class="form-row-3">
+                    <div class="form-group">
+                      <label for="pfScheme">协议</label>
+                      <select id="pfScheme" class="input-select">
+                        <option value="http">HTTP</option>
+                        <option value="https">HTTPS</option>
+                        <option value="socks5">SOCKS5</option>
+                        <option value="socks4">SOCKS4</option>
+                      </select>
+                    </div>
+                    <div class="form-group flex-2">
+                      <label for="pfHost">服务器地址</label>
+                      <input id="pfHost" class="input-text mono" type="text" placeholder="127.0.0.1 或 proxy.corp.local" />
+                    </div>
+                    <div class="form-group">
+                      <label for="pfPort">端口</label>
+                      <input id="pfPort" class="input-text mono" type="number" min="1" max="65535" placeholder="7890" />
+                    </div>
+                  </div>
+
+                  <div class="form-row-2" id="authRow">
+                    <div class="form-group">
+                      <label for="pfUser">用户名（可选）</label>
+                      <input id="pfUser" class="input-text" type="text" autocomplete="off" placeholder="留空表示无需认证" />
+                    </div>
+                    <div class="form-group">
+                      <label for="pfPass">密码（可选）</label>
+                      <input id="pfPass" class="input-text" type="password" autocomplete="new-password" placeholder="仅本地存储" />
+                    </div>
+                  </div>
+                  <div id="socksAuthHint" class="help-text hidden">
+                    提示：Chromium 代理 API 仅支持 HTTP/HTTPS 代理的账号密码自动认证，SOCKS 代理认证需在代理客户端侧处理。
+                  </div>
+
+                  <div class="form-group">
+                    <label for="pfBypass">绕过列表（自动路由命中此代理时生效；全部代理模式会忽略）</label>
+                    <textarea id="pfBypass" class="input-textarea mono" rows="3"></textarea>
+                    <div class="help-text">支持域名、通配符（*.local）、IPv4 CIDR（192.168.0.0/16）以及 &lt;local&gt;。</div>
+                  </div>
+                </div>
+              </details>
+
+              <div class="form-actions">
+                <button class="btn btn-primary" type="submit">保存代理</button>
+                <button id="saveAndEnableBtn" class="btn" type="button">保存并全部代理</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: RULES -->
+      <section id="tab-rules" class="tab-panel hidden">
+        <div class="panel-header">
+          <div>
+            <h2>自动路由规则</h2>
+            <p class="panel-desc">在「自动路由」模式下，命中以下规则的网站走代理，未配置的网站全部走直连；若未配置任何规则，自动走原来网络。也可在弹窗中一键添加当前访问站点。</p>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h3>添加代理路由规则（支持单条或批量粘贴）</h3>
+            <span id="batchPreviewTag" class="pill pill-system">待添加 0 条</span>
+          </div>
+          <form id="ruleForm" class="form-stack">
+            <textarea id="rulePattern" class="input-textarea mono" rows="4" placeholder="每行一条，或用逗号/分号/空格分隔（支持 # 注释行）：&#10;*.github.com&#10;*.google.com&#10;api.openai.com"></textarea>
+            <div class="rule-add-form" style="margin-bottom: 0;">
+              <select id="ruleProfileId" class="input-select">
+                <option value="">使用当前代理</option>
+              </select>
+              <button class="btn btn-primary" type="submit">批量添加规则</button>
+            </div>
+          </form>
+          <div class="help-text" style="margin-top: 6px;">
+            通配符 <span class="mono">*.example.com</span> 同时匹配 <span class="mono">example.com</span> 与所有子域名；正则请单独占行并用 <span class="mono">/pattern/</span> 包裹。自动去重，未命中规则的网站一律直连。
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h3>规则列表</h3>
+            <div class="preset-buttons">
+              <span id="ruleCountTag" class="pill pill-system">0 条</span>
+              <button id="clearAllRulesBtn" class="btn btn-danger btn-sm hidden" type="button">清空全部</button>
+            </div>
+          </div>
+          <div id="rulesTableWrap"></div>
+        </div>
+
+        <div class="card">
+          <h3>规则匹配测试</h3>
+          <div class="rule-test-row">
+            <input id="testUrlInput" class="input-text mono flex-2" type="text" placeholder="输入域名或完整 URL，例如 https://api.github.com/repos" />
+            <button id="testUrlBtn" class="btn" type="button">测试匹配</button>
+          </div>
+          <div id="testUrlResult" class="notice notice-info hidden" style="margin-top: 8px;"></div>
+        </div>
+      </section>
+
+      <!-- TAB 3: PRIVACY -->
+      <section id="tab-privacy" class="tab-panel hidden">
+        <div class="panel-header">
+          <div>
+            <h2>隐私防泄漏保护</h2>
+            <p class="panel-desc">全面防止 WebRTC IP 泄漏、DNS 预解析泄漏及第三方跨站追踪；扩展本身零遥测、零外部数据上报。</p>
+          </div>
+          <div class="preset-buttons">
+            <button id="presetStandardBtn" class="btn btn-sm" type="button">标准防护（推荐）</button>
+            <button id="presetStrictBtn" class="btn btn-sm btn-primary" type="button">最强防护（全开）</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>生效范围</h3>
+          <div class="setting-row">
+            <div>
+              <div class="setting-title">隐私防护触发时机</div>
+              <div class="setting-desc">选择始终在所有网络下生效，或仅在代理启用时生效。</div>
+            </div>
+            <select id="privacyScopeSelect" class="input-select">
+              <option value="always">全局始终生效（推荐）</option>
+              <option value="proxy_only">仅在启用代理时生效</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>WebRTC 防泄漏（核心）</h3>
+          <div class="setting-row">
+            <div>
+              <div class="setting-title">浏览器 WebRTC IP 策略</div>
+              <div class="setting-desc">「禁止非代理 UDP」可防止网站通过 STUN/ICE 绕过代理探测真实公网与局域网 IP。</div>
+            </div>
+            <select id="optWebrtcPolicy" class="input-select">
+              <option value="disable_non_proxied_udp">禁止非代理 UDP（推荐）</option>
+              <option value="default_public_interface_only">仅默认公网接口（兼容通话）</option>
+              <option value="default">浏览器默认（关闭）</option>
+            </select>
+          </div>
+
+          <div class="setting-row">
+            <div>
+              <div class="setting-title">页面级禁用 WebRTC JS API</div>
+              <div class="setting-desc">在所有页面及 iframe 加载前禁用 <span class="mono">RTCPeerConnection</span> 与 <span class="mono">RTCDataChannel</span>，彻底杜绝前端脚本探测（可能影响网页语音/视频通话）。</div>
+            </div>
+            <label class="switch">
+              <input id="optWebrtcPageApi" type="checkbox" />
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>DNS 与追踪防护</h3>
+          <div class="setting-row">
+            <div>
+              <div class="setting-title">禁止 DNS 与网络预解析</div>
+              <div class="setting-desc">关闭 Chrome 链接预取与 DNS 预解析（<span class="mono">networkPredictionEnabled=false</span>），防止未访问页面泄漏 DNS 查询。</div>
+            </div>
+            <label class="switch">
+              <input id="optNetPrediction" type="checkbox" />
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+
+          <div class="setting-row">
+            <div>
+              <div class="setting-title">禁止超链接审计追踪（Hyperlink Auditing）</div>
+              <div class="setting-desc">阻止浏览器向 <span class="mono">&lt;a ping="..."&gt;</span> 第三方地址发送点击追踪请求。</div>
+            </div>
+            <label class="switch">
+              <input id="optHyperlinkAudit" type="checkbox" />
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+
+          <div class="setting-row">
+            <div>
+              <div class="setting-title">发送 Do Not Track (DNT) 请求头</div>
+              <div class="setting-desc">向网站声明不希望被跨站追踪。</div>
+            </div>
+            <label class="switch">
+              <input id="optDnt" type="checkbox" />
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>跨站信息防泄露（独立开关）</h3>
+          <div class="setting-row">
+            <div>
+              <div class="setting-title">Referer 请求头策略</div>
+              <div class="setting-desc">「仅移除跨站 Referer」可在不影响同站登录/防盗链的前提下阻止第三方获取来源页面；「全局禁用」防护最强但可能影响个别站点。</div>
+            </div>
+            <select id="optRefererPolicy" class="input-select">
+              <option value="default">保持浏览器默认</option>
+              <option value="third_party">仅移除跨站/第三方 Referer</option>
+              <option value="disable">全局禁用 Referer</option>
+            </select>
+          </div>
+
+          <div class="setting-row">
+            <div>
+              <div class="setting-title">拦截第三方 Cookie</div>
+              <div class="setting-desc">独立开关，防止广告商与跨站脚本共享 Cookie（若遇到部分 SSO 第三方登录异常可关闭）。</div>
+            </div>
+            <label class="switch">
+              <input id="optThirdPartyCookies" type="checkbox" />
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h3>实时浏览器生效状态核验</h3>
+            <button id="refreshInspectBtn" class="btn btn-sm" type="button">重新检测</button>
+          </div>
+          <div id="privacyInspectWrap" class="inspect-grid"></div>
+        </div>
+      </section>
+
+      <!-- TAB 4: BACKUP -->
+      <section id="tab-backup" class="tab-panel hidden">
+        <div class="panel-header">
+          <div>
+            <h2>导入 / 导出与重置</h2>
+            <p class="panel-desc">所有配置仅保存在本地 <span class="mono">chrome.storage.local</span>，不会上传至任何服务器。</p>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>导出配置</h3>
+          <div class="setting-row">
+            <label class="checkbox-inline">
+              <input id="exportMaskPasswords" type="checkbox" checked />
+              <span>导出时清空代理密码（推荐，防止明文泄漏）</span>
+            </label>
+            <button id="exportBtn" class="btn btn-primary" type="button">导出 JSON 备份</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>导入配置</h3>
+          <div class="setting-row">
+            <div>
+              <div class="setting-title">从备份 JSON 恢复</div>
+              <div class="setting-desc">导入后会校验格式并立即应用代理与隐私策略。</div>
+            </div>
+            <div>
+              <input id="importFileInput" type="file" accept="application/json,.json" class="hidden" />
+              <button id="importBtn" class="btn" type="button">选择 JSON 文件</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>恢复出厂默认</h3>
+          <div class="setting-row">
+            <div>
+              <div class="setting-title">重置全部设置</div>
+              <div class="setting-desc">清空所有代理与规则（自动切回系统默认网络），恢复默认隐私防泄漏策略。</div>
+            </div>
+            <button id="resetBtn" class="btn btn-danger" type="button">恢复默认设置</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script type="module" src="ui/options.js"></script>
+</body>
+</html>

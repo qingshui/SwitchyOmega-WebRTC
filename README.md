@@ -1,151 +1,59 @@
-SwitchyOmega (v3), forked from SwitchyOmega compatible with manifest v3
-============
+# SwitchyOmega Privacy (Manifest V3)
 
-Manage and switch between multiple proxies quickly & easily.
+基于原生 Manifest V3 精简重构的浏览器代理与隐私防泄漏扩展：零构建依赖、零第三方遥测，可直接加载到 Chrome / Edge / Chromium 浏览器中使用。
 
-[![Translation status](https://hosted.weblate.org/widgets/switchyomega/-/svg-badge.svg)](https://hosted.weblate.org/engage/switchyomega/?utm_source=widget)
+## 核心能力
 
-Chromium Extension
-------------------
-The project is available as a Chromium Extension.
+### 1. 代理配置（极简两模式 + 一键加规则）
+- **自动路由（默认）**：命中代理规则的网站走代理，**未配置的网站默认全部走直连**；若未配置任何规则，自动清空代理接管、走原来网络。
+- **全部代理（强制全局）**：强制所有网站全部走选定代理（忽略绕过列表，并可选通过 `<-loopback>` 包含本机 `localhost/127.0.0.1`）；若尚未配置有效代理服务器，自动安全回退到原来网络。
+- **当前访问站点一键加规则**：在弹窗中自动识别当前访问域名并生成规则候选，支持一键加入代理规则或一键移出恢复直连。
+- **多协议与认证**：支持 `HTTP`、`HTTPS`、`SOCKS4`、`SOCKS5`，支持 HTTP/HTTPS 代理用户名密码自动认证（带防死循环保护）与自定义绕过列表（支持 `<local>`、域名通配符、IPv4 CIDR）。
 
-You can try it on Chrome Web Store,
-or grab a packaged extension file (CRX) for offline installation on the [Releases page](https://github.com/mrfanii/SwitchyOmega-V3/releases).
+### 2. 全面隐私防泄漏（零遥测上报）
+- **彻底清除原仓库数据上报**：已移除原 fork 中的 `page_statistics.js`、`content_scripts.js` 及对 `analytics.editcookie.com` 的上报代码，本扩展不发送任何外部请求、不上传任何浏览记录。
+- **WebRTC 双层防泄漏**：
+  - 浏览器网络层：默认开启 `webRTCIPHandlingPolicy = disable_non_proxied_udp`（也支持切换为「仅默认公网接口」或关闭），阻止 STUN/ICE 泄露真实公网与局域网 IP。
+  - 页面 JS API 层（可选开关）：通过 MV3 `chrome.scripting` 动态注册 `MAIN` world 脚本（覆盖所有页面及 iframe），在 `document_start` 阶段禁用 `RTCPeerConnection` / `RTCDataChannel` 等 API；关闭时零页面注入。
+- **DNS 与追踪防护（默认开启）**：
+  - 禁止 DNS / 网络预解析（`networkPredictionEnabled = false`）
+  - 禁止超链接 `<a ping>` 审计追踪（`hyperlinkAuditingEnabled = false`）
+  - 发送 `Do Not Track (DNT)` 请求头
+- **跨站防泄露（独立开关）**：
+  - `Referer` 策略：支持「保持默认」、「仅移除跨站/第三方 Referer（基于 MV3 `declarativeNetRequest`）」、「全局禁用 Referer」三档切换。
+  - 第三方 Cookie 拦截：独立开关，避免误伤依赖第三方 Cookie 的登录站点。
+- **灵活生效范围 & 实时核验**：支持「全局始终生效」或「仅启用代理时生效」，设置页内置实时浏览器策略核验面板。
 
-Please [report issues on the issue tracker.](https://github.com/mrfanii/SwitchyOmega-V3/issues)
+## 安装使用
 
-Firefox Addon (Experimental)
-----------------------------
+1. 打开 Chrome / Edge 地址栏，访问 `chrome://extensions/`
+2. 开启右上角 **开发者模式**
+3. 点击 **加载已解压的扩展程序**，选择本仓库的 `extension/` 目录即可使用
 
-There is also an experimental WebExtension port, which allows installing in
-**Firefox Nightly Version >= 56**.
+## 目录结构
 
-**Since the WebExtensions API is still under heavy development on Mozilla's side,
-we strongly recommended using the Nightly channel (>= 56.0) and update frequently.**
+```text
+extension/                  # 可直接加载的 Manifest V3 扩展目录
+├── manifest.json           # MV3 清单
+├── background.js           # Service Worker（代理应用、认证、隐私策略与徽标）
+├── popup.html              # 弹窗快捷面板
+├── options.html            # 完整设置页
+├── content/
+│   └── webrtc-block.js     # 可选页面级 WebRTC API 禁用脚本（MAIN world）
+├── lib/
+│   ├── config.js           # 配置模型、校验与本地存储
+│   ├── pac-generator.js    # 分域名 PAC 脚本生成与匹配测试
+│   ├── proxy-manager.js    # 代理应用、系统回退与 HTTP 代理认证
+│   └── privacy-manager.js  # Chrome privacy / scripting / DNR 隐私策略管理
+├── ui/                     # 弹窗与设置页样式和交互脚本
+└── icons/                  # 扩展图标
+tests/                      # Node 原生测试（零外部依赖）
+```
 
-The Developer Edition and Beta channels will not receive fixes as often and
-therefore unsupported by SwitchyOmega. Some users report that it works with the
-Firefox Developer Edition (>= 55) as well, but we strongly advise against doing
-so. It won't work at all in Firefox 54 Stable.
+## 运行自动化测试
 
-You can try it on [Mozilla Add-ons](https://addons.mozilla.org/en-US/firefox/addon/switchyomega/),
-or grab a packaged extension file (XPI) for offline installation on the [Releases page](https://github.com/mrfanii/SwitchyOmega-V3/releases).
+需要 Node.js 18+（零第三方依赖）：
 
-Please make sure that you are using the latest Nightly build before you
-[report issues](https://github.com/mrfanii/SwitchyOmega-V3/issues).
-Build number AND build date should be mentioned somewhere in the issue.
-
-NOTE: PAC Profiles DO NOT work on Firefox due to AMO review policies. We will see what we can do.
-
-Development status
-------------------
-
-## PAC generator
-This project contains a PAC generating module called `omega-pac`, which handles
-the profiles model and compile profiles into PAC scripts. This module is standalone
-and can be published to npm when the documentation is ready.
-
-## Options manager
-The folder `omega-target` contains browser-independent logic for managing the
-options and applying profiles. Every public method is well documented in the comments.
-Functions related to browser are not included, and shall be implemented in subclasses
-of the `omega-target` classes.
-
-`omega-web` is a web-based configuration interface for various options and profiles.
-The interface works great with `omega-target` as the back-end.
-
-`omega-web` alone is incomplete and requires a file named `omega_target_web.js`
-containing an angular module `omegaTarget`. The module contains browser-dependent
-code to communicate with `omega-target` back-end, and other code retrieving
-browser-related state and information.
-See the `omega-target-chromium-extension/omega_target_web.coffee` file for an
-example of such module.
-
-## Targets
-The `omega-target-*` folders should contain environment-dependent code such as
-browser API calls.
-
-Each target folder should contain an extended `OmegaTarget` object, which
-contains subclasses of the abstract base classes like `Options`. The classes
-contains implementation of the abstract methods, and can override other methods
-at will.
-
-A target can copy the files in `omega-web` into its build to provide a web-based
-configuration interface. If so, the target must provide the `omega_target_web.js`
-file as described in the Options manager section.
-
-Additionally, each target can contain other files and resources required for the
-target, such as background pages and extension manifests.
-
-For now, only one target has been implemented: The WebExtension target.
-This target allows the project to be used as a Chromium extension in most
-Chromium-based browsers and also as a Firefox Addon as mentioned above.
-
-## Translation
-
-Translation is hosted on Weblate. If you want to help improve the translated
-text or start translation for your language, please follow the link of the picture
-below.
-
-本项目翻译由Weblate托管。如果您希望帮助改进翻译，或将本项目翻译成一种新的语言，请
-点击下方图片链接进入翻译。
-
-[![Translation status](https://hosted.weblate.org/widgets/switchyomega/-/287x66-white.png)](https://hosted.weblate.org/engage/switchyomega/?utm_source=widget)
-
-## Building the project
-
-SwitchyOmega has migrated to use npm and grunt for building. Please note that
-npm 2.x is required for this project.
-
-To build the project:
-
-    # Install node and npm first (make sure npm --version > 2.0), then:
-    
-    sudo npm install -g grunt-cli@1.2.0 bower
-    # In the project folder:
-    cd omega-build
-    npm run deps # This runs npm install in every module.
-    npm run dev # This runs npm link to aid local development.
-    # Note: the previous command may require sudo in some environments.
-    # The modules are now working. We can build now:
-    grunt
-    # After building, a folder will be generated:
-    cd .. # Return to project root.
-    ls omega-target-chromium-extension/build/
-    # The folder above can be loaded as an unpacked extension in Chromium now.
-
-To enable `grunt watch`, run `grunt watch` once in the `omega-build` directory.
-This will effectively run `grunt watch` in every module in this project.
-
-License
--------
-![GPLv3](https://www.gnu.org/graphics/gplv3-127x51.png)
-
-SwitchyOmega is licensed under [GNU General Public License](https://www.gnu.org/licenses/gpl.html) Version 3 or later.
-
-SwitchyOmega is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-SwitchyOmega is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with SwitchyOmega.  If not, see <http://www.gnu.org/licenses/>.
-
-Notice
-------
-
-SwitchyOmega currently does not have a dedicated project homepage. `switchyomega.com` and similar webites are NOT affiliated with the SwitchyOmega project in any way, nor are they maintained by SwitchyOmega project members. Please refer to this Github repository and wiki for official information.
-
-SwitchyOmega is not cooperating with any proxy providers, VPN providers or ISPs at the moment. No advertisement is displayed in SwitchyOmega project or software. Proxy providers are welcome to recommend SwitchyOmega as part of the solution in tutorials, but it must be made clear that SwitchyOmega is an independent project, is not affiliated with the provider and therefore cannot provide any support on network connections or proxy technology.
-
-重要声明
---------
-
-SwitchyOmega 目前没有专门的项目主页。 `switchyomega.com` 等网站与 SwitchyOmega 项目并无任何关联，也并非由 SwitchyOmega 项目成员维护。一切信息请以 Github 上的项目和 wiki 为准。
-
-SwitchyOmega 目前未与任何代理提供商、VPN提供商或 ISP 达成任何合作协议，项目或软件中不包含任何此类广告。欢迎代理提供商在教程或说明中推荐 SwitchyOmega ，但请明确说明此软件是独立项目，与代理提供商无关，且不提供任何关于网络连接或代理技术的支持。
+```bash
+npm test
+```
