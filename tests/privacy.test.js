@@ -168,6 +168,13 @@ test('privacy scope proxy_only clears protections on system network and enables 
   assert.equal(statusSystem.refererThirdPartyStripActive, false);
   assert.equal(statusSystem.thirdPartyCookiesAllowed.value, true);
 
+  // When proxy master switch is disabled ('direct' mode) -> cleared
+  const resDirect = await applyPrivacyConfig(privacyConfig, {
+    proxyEffectiveMode: 'direct',
+    ...apis,
+  });
+  assert.equal(resDirect.active, false);
+
   // When proxy becomes active ('all' mode) -> enforced
   const resAll = await applyPrivacyConfig(privacyConfig, {
     proxyEffectiveMode: 'all',

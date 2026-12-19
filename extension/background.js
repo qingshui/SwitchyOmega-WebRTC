@@ -21,6 +21,7 @@ let cachedConfig = null;
 let lastProxyPlan = null;
 let lastPrivacyApply = null;
 let lastProxyError = null;
+let lastAppliedConfigJson = null;
 let applyQueue = Promise.resolve();
 
 const failedDomainsTracker = createFailedDomainsTracker({
@@ -106,7 +107,7 @@ function buildPrivacyTooltip(privacyConfig, proxyEffectiveMode) {
 async function updateTabFailureBadge(tabId, failedCount) {
   if (typeof tabId !== 'number' || tabId < 0) return;
   try {
-    if (failedCount > 0) {
+    if (failedCount > 0 && !lastProxyPlan?.disabled) {
       tabBadgeOverridden.add(tabId);
       const badgeText = failedCount > 99 ? '!99' : `!${failedCount}`;
       await chrome.action.setBadgeText({ text: badgeText, tabId });
@@ -120,7 +121,11 @@ async function updateTabFailureBadge(tabId, failedCount) {
       if (lastGlobalBadge.text) {
         await chrome.action.setBadgeBackgroundColor({ color: lastGlobalBadge.color, tabId });
       }
-      await chrome.action.setTitle({ title: lastGlobalBadge.title, tabId });
+      const nextTitle =
+        failedCount > 0
+          ? `${lastGlobalBadge.title}\n当前页加载失败域名: ${failedCount} 个`
+          : lastGlobalBadge.title;
+      await chrome.action.setTitle({ title: nextTitle, tabId });
     }
   } catch {
     // Ignore errors when tab has already closed
@@ -136,7 +141,7 @@ async function updateActionBadge(proxyPlan, config) {
   if (proxyPlan.disabled) {
     badgeText = 'OFF';
     badgeColor = '#64748b';
-    proxyLine = '代理总开关: 已关闭（使用原来网络）';
+    proxyLine = '代理总开关: 已关闭（强制直连）';
   } else if (proxyPlan.effectiveMode === 'all' && proxyPlan.activeProfile) {
     const p = proxyPlan.activeProfile;
     badgeText = 'ALL';
@@ -179,8 +184,9 @@ async function updateActionBadge(proxyPlan, config) {
 }
 
 function applyAll(config) {
+  const normalized = normalizeConfig(config);
+  lastAppliedConfigJson = JSON.stringify(normalized);
   return enqueueApply(async () => {
-    const normalized = normalizeConfig(config);
     cachedConfig = normalized;
     lastProxyError = null;
 
@@ -302,7 +308,7 @@ chrome.runtime.onStartup.addListener(async () => {
 chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName !== 'local' || !changes[STORAGE_KEY]) return;
   const next = normalizeConfig(changes[STORAGE_KEY].newValue);
-  cachedConfig = next;
+  if (JSON.stringify(next) === lastAppliedConfigJson) return;
   applyAll(next).catch((err) => {
     console.error('[SwitchyOmega Privacy] Failed to apply updated config:', err);
   });
@@ -317,7 +323,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     try {
       if (message.type === 'GET_STATUS') {
         const config = await getConfigCached();
-        const proxyPlan = lastProxyPlan || resolveProxyPlan(config.proxy);
+        const proxyPlan = resolveProxyPlan(config.proxy);
         const tabId = typeof message.tabId === 'number' ? message.tabId : -1;
         const [privacyStatus, proxyControl, failedDomains] = await Promise.all([
           inspectPrivacyStatus(),

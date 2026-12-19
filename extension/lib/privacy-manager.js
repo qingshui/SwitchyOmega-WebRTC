@@ -19,7 +19,7 @@ const ALL_RESOURCE_TYPES = [
 export function isPrivacyEffective(privacyConfig, proxyEffectiveMode = 'system') {
   if (!privacyConfig) return false;
   if (privacyConfig.scope === 'proxy_only') {
-    return proxyEffectiveMode !== 'system';
+    return proxyEffectiveMode !== 'system' && proxyEffectiveMode !== 'direct';
   }
   return true;
 }

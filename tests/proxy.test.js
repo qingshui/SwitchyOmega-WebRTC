@@ -61,7 +61,7 @@ test('default config starts in auto mode with proxy enabled, no rules, and uses 
   assert.equal(api.calls[0].op, 'clear');
 });
 
-test('master proxy switch disabled clears browser proxy in both all and auto modes without losing settings', async () => {
+test('master proxy switch disabled forces direct mode in both all and auto modes without losing settings', async () => {
   const cfg = normalizeConfig({
     proxy: {
       enabled: false,
@@ -74,6 +74,8 @@ test('master proxy switch disabled clears browser proxy in both all and auto mod
           scheme: 'http',
           host: '127.0.0.1',
           port: 7890,
+          username: 'alice',
+          password: 'secret',
         },
       ],
       rules: [{ id: 'r1', pattern: '*.example.com', profileId: '', enabled: true }],
@@ -85,19 +87,41 @@ test('master proxy switch disabled clears browser proxy in both all and auto mod
 
   const apiAll = createMockProxySettingsApi();
   const planAll = await applyProxyConfig(cfg.proxy, apiAll);
-  assert.equal(planAll.action, 'clear');
-  assert.equal(planAll.effectiveMode, 'system');
+  assert.equal(planAll.action, 'set');
+  assert.equal(planAll.effectiveMode, 'direct');
   assert.equal(planAll.disabled, true);
   assert.equal(planAll.fallback, false);
   assert.equal(planAll.reason, 'proxy_disabled');
-  assert.equal(apiAll.calls[0].op, 'clear');
+  assert.deepEqual(apiAll.calls[0], {
+    op: 'set',
+    opts: { value: { mode: 'direct' }, scope: 'regular' },
+  });
+
+  // Disabled proxy must not supply proxy auth credentials
+  assert.equal(
+    findProxyCredentials(cfg.proxy, { host: '127.0.0.1', port: 7890 }),
+    null
+  );
+  const auth = createProxyAuthController(async () => cfg);
+  const authResp = await new Promise((resolve) =>
+    auth.handleAuthRequired(
+      { isProxy: true, requestId: 'req-off', challenger: { host: '127.0.0.1', port: 7890 } },
+      resolve
+    )
+  );
+  assert.deepEqual(authResp, {});
 
   cfg.proxy.mode = 'auto';
   const apiAuto = createMockProxySettingsApi();
   const planAuto = await applyProxyConfig(cfg.proxy, apiAuto);
-  assert.equal(planAuto.action, 'clear');
+  assert.equal(planAuto.action, 'set');
+  assert.equal(planAuto.effectiveMode, 'direct');
   assert.equal(planAuto.disabled, true);
   assert.equal(planAuto.reason, 'proxy_disabled');
+  assert.deepEqual(apiAuto.calls[0], {
+    op: 'set',
+    opts: { value: { mode: 'direct' }, scope: 'regular' },
+  });
 
   // Re-enabling immediately restores active auto rules
   cfg.proxy.enabled = true;

@@ -140,7 +140,7 @@ function renderStatus() {
   els.masterSwitchState.textContent = proxyEnabled ? '已开启' : '已关闭';
 
   if (!proxyEnabled) {
-    els.masterSwitchDesc.textContent = '代理已关闭，所有网站直连原来网络';
+    els.masterSwitchDesc.textContent = '代理已关闭，所有网站强制直连（不走插件与系统代理）';
   } else if (plan?.effectiveMode === 'all' && plan.activeProfile) {
     els.masterSwitchDesc.textContent = `全部代理生效中 · ${plan.activeProfile.name}`;
   } else if (plan?.effectiveMode === 'auto') {
@@ -159,6 +159,9 @@ function renderStatus() {
       control.levelOfControl === 'not_controllable'
         ? '浏览器代理设置受系统策略限制，扩展无法修改。'
         : '其他浏览器扩展正在控制代理设置，请禁用冲突扩展。';
+    els.controlAlert.classList.remove('hidden');
+  } else if (!proxyEnabled && control?.value?.mode && control.value.mode !== 'direct') {
+    els.controlAlert.textContent = `代理关闭未完全生效（当前浏览器代理模式仍为 ${control.value.mode}），请检查冲突扩展或重载扩展后重试。`;
     els.controlAlert.classList.remove('hidden');
   } else {
     els.controlAlert.classList.add('hidden');
@@ -185,7 +188,7 @@ function renderStatus() {
   if (plan?.disabled || !proxyEnabled) {
     els.statusPill.classList.add('pill-system');
     els.statusPill.textContent = '代理已关';
-    els.statusSubtitle.textContent = '代理总开关已关闭 · 走原来网络';
+    els.statusSubtitle.textContent = '代理总开关已关闭 · 已强制直连';
   } else if (plan?.effectiveMode === 'all' && plan.activeProfile) {
     els.statusPill.classList.add('pill-force');
     els.statusPill.textContent = '全部代理';
@@ -660,10 +663,18 @@ async function updatePrivacyField(patch) {
 }
 
 function bindEvents() {
-  els.toggleProxyEnabled.addEventListener('change', (e) => {
+  els.toggleProxyEnabled.addEventListener('change', async (e) => {
+    if (!currentConfig) return;
+    const prevEnabled = currentConfig.proxy.enabled !== false;
     const next = structuredClone(currentConfig);
     next.proxy.enabled = e.target.checked;
-    persistAndRender(next);
+    try {
+      await persistAndRender(next);
+    } catch (err) {
+      els.toggleProxyEnabled.checked = prevEnabled;
+      els.controlAlert.textContent = `切换代理开关失败：${err?.message || '未知错误'}`;
+      els.controlAlert.classList.remove('hidden');
+    }
   });
 
   for (const tab of els.modeTabs) {

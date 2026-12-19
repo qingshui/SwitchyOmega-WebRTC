@@ -14,6 +14,7 @@ import { parseBatchRulePatterns, testUrlRouting } from '../lib/pac-generator.js'
 
 let currentConfig = null;
 let currentProxyPlan = null;
+let currentProxyControl = null;
 let currentPrivacyStatus = null;
 let currentProxyError = null;
 let toastTimer = null;
@@ -27,6 +28,7 @@ const els = {
 
   // Proxies tab
   optProxyEnabled: document.getElementById('optProxyEnabled'),
+  proxyControlBanner: document.getElementById('proxyControlBanner'),
   proxyDisabledBanner: document.getElementById('proxyDisabledBanner'),
   globalModeSelect: document.getElementById('globalModeSelect'),
   forceOptionsCard: document.getElementById('forceOptionsCard'),
@@ -117,6 +119,7 @@ async function saveAndRefresh(nextConfig, toastMessage = '已保存并生效') {
   const res = await sendMessage({ type: 'SAVE_CONFIG', config: nextConfig });
   currentConfig = res.config;
   currentProxyPlan = res.proxyPlan;
+  currentProxyControl = res.proxyControl || null;
   currentPrivacyStatus = res.privacyStatus;
   currentProxyError = res.lastProxyError || null;
   renderAll();
@@ -138,7 +141,7 @@ function renderSidebarStatus() {
   if (plan?.disabled) {
     els.sidebarStatusPill.classList.add('pill-system');
     els.sidebarStatusPill.textContent = '代理已关闭';
-    els.sidebarStatusDetail.textContent = '总开关已关闭，当前走原来网络';
+    els.sidebarStatusDetail.textContent = '总开关已关闭，已强制直连';
   } else if (plan?.effectiveMode === 'all' && plan.activeProfile) {
     els.sidebarStatusPill.classList.add('pill-force');
     els.sidebarStatusPill.textContent = '全部代理生效中';
@@ -244,8 +247,25 @@ function loadProfileIntoForm(profile) {
 function renderProxiesTab() {
   const proxy = currentConfig.proxy;
   const proxyEnabled = proxy.enabled !== false;
+  const control = currentProxyControl;
   els.optProxyEnabled.checked = proxyEnabled;
   els.proxyDisabledBanner.classList.toggle('hidden', proxyEnabled);
+
+  if (
+    control?.levelOfControl === 'controlled_by_other_extensions' ||
+    control?.levelOfControl === 'not_controllable'
+  ) {
+    els.proxyControlBanner.textContent =
+      control.levelOfControl === 'not_controllable'
+        ? '浏览器代理设置受系统策略限制，扩展无法修改。'
+        : '其他浏览器扩展正在控制代理设置，请禁用冲突扩展。';
+    els.proxyControlBanner.classList.remove('hidden');
+  } else if (!proxyEnabled && control?.value?.mode && control.value.mode !== 'direct') {
+    els.proxyControlBanner.textContent = `代理关闭未完全生效（当前浏览器代理模式仍为 ${control.value.mode}），请检查冲突扩展或重载扩展后重试。`;
+    els.proxyControlBanner.classList.remove('hidden');
+  } else {
+    els.proxyControlBanner.classList.add('hidden');
+  }
   els.globalModeSelect.value = proxy.mode;
   els.forceOptionsCard.classList.toggle('hidden', proxy.mode !== 'all');
   els.optForceLoopback.checked = Boolean(proxy.forceIncludeLoopback);
@@ -720,10 +740,17 @@ function bindEvents() {
     item.addEventListener('click', () => switchTab(item.dataset.tab));
   }
 
-  els.optProxyEnabled.addEventListener('change', (e) => {
+  els.optProxyEnabled.addEventListener('change', async (e) => {
+    if (!currentConfig) return;
+    const prevEnabled = currentConfig.proxy.enabled !== false;
     const next = structuredClone(currentConfig);
     next.proxy.enabled = e.target.checked;
-    saveAndRefresh(next, e.target.checked ? '已开启代理总开关' : '已关闭代理总开关（直连原来网络）');
+    try {
+      await saveAndRefresh(next, e.target.checked ? '已开启代理总开关' : '已关闭代理总开关（强制直连）');
+    } catch (err) {
+      els.optProxyEnabled.checked = prevEnabled;
+      showToast(`切换代理开关失败：${err?.message || '未知错误'}`);
+    }
   });
 
   els.globalModeSelect.addEventListener('change', (e) => {
@@ -929,6 +956,7 @@ function bindEvents() {
     const res = await sendMessage({ type: 'RESET_CONFIG' });
     currentConfig = res.config;
     currentProxyPlan = res.proxyPlan;
+    currentProxyControl = res.proxyControl || null;
     currentPrivacyStatus = res.privacyStatus;
     resetProfileForm();
     renderAll();
@@ -943,6 +971,7 @@ async function init() {
     const res = await sendMessage({ type: 'GET_STATUS' });
     currentConfig = res.config;
     currentProxyPlan = res.proxyPlan;
+    currentProxyControl = res.proxyControl || null;
     currentPrivacyStatus = res.privacyStatus;
     currentProxyError = res.lastProxyError || null;
     renderAll();

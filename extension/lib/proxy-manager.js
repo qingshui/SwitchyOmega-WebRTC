@@ -18,14 +18,16 @@ export function resolveProxyPlan(proxyConfig) {
 
   if (!enabled) {
     return {
-      action: 'clear',
-      effectiveMode: 'system',
+      action: 'set',
+      effectiveMode: 'direct',
       disabled: true,
       fallback: false,
       reason: 'proxy_disabled',
       activeProfile: isValidProxyProfile(activeProfile) ? activeProfile : null,
       activeRuleCount: 0,
-      chromeProxyValue: null,
+      chromeProxyValue: {
+        mode: 'direct',
+      },
     };
   }
 
@@ -141,6 +143,7 @@ export async function applyProxyConfig(proxyConfig, proxySettingsApi = chrome.pr
  * Find matching HTTP/HTTPS credentials for a proxy auth challenge.
  */
 export function findProxyCredentials(proxyConfig, challenger) {
+  if (proxyConfig?.enabled === false) return null;
   if (!challenger || !proxyConfig?.profiles?.length) return null;
   const targetHost = normalizeHost(challenger.host).toLowerCase();
   const targetPort = parsePort(challenger.port);
